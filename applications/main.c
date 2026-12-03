@@ -1,0 +1,122 @@
+/*
+ 编译	Ctrl+Shift+B（默认 build 任务）
+ 调试	F5 → "OpenOCD Debug (ST-Link)"（会先自动 build）
+ 清理 / 重编译	Ctrl+Shift+P → Run Task → clean / rebuild
+ 烧录	Run Task → flash（先 build，再 OpenOCD 烧写并校验复位）
+ 串口	UART1，PA9(TX) / PA10(RX)，115200
+ */
+
+#include <rtthread.h>
+#include <rtdevice.h>
+#include <board.h>
+
+#include "Motor.h"
+#include "led.h"
+#include "my_can.h"
+#include "handle_command.h"
+
+#define DBG_TAG "main"
+#define DBG_LVL DBG_LOG
+#include <rtdbg.h>
+
+
+info_use_t info_use={0};
+
+static rt_mq_t can_mq = RT_NULL;
+struct rt_can_msg msg={0};
+
+static void can_Task(void *parameters){
+    
+    while(1){
+        /* 阻塞等待：收到一帧才返回，没帧时线程挂起不占 CPU */
+        if(my_can_receive(&msg, RT_WAITING_FOREVER)){
+            bool match = my_can_match(devices_info,&msg);
+            if(match){
+                info_use.gear = msg.data[1];
+                info_use.device_number = msg.data[0];
+                rt_kprintf("can rx: gear=%d, device_number=%d\n",info_use.gear,info_use.device_number);
+                rt_mq_send(can_mq,&info_use,sizeof(info_use_t));
+            }
+            else{
+                rt_kprintf("can rx failed!\n");
+            }
+        }
+        rt_thread_mdelay(10);
+    }
+}
+
+static void Command_Handle_Task(void *parameters){
+    info_use_t info_use_buffer={0};
+    while(1){
+        if(rt_mq_recv(can_mq,&info_use_buffer,sizeof(info_use_t),rt_tick_from_millisecond(100)) == RT_EOK){
+            rt_err_t ret = handle_command(&info_use_buffer);
+            if(ret == RT_EOK){
+                rt_kprintf("handle_command: success!\n");
+                bool ret = my_can_transmit_ack(ack_info[info_use_buffer.device_number].ack,ack_info[info_use_buffer.device_number].device_number);
+                if(ret){
+                    rt_kprintf("transmit_ack success!\n");
+                }
+                else{
+                    rt_kprintf("transmit_ack failed!\n");
+                }
+            }
+            else{
+                rt_kprintf("handle_command:failed!\n");
+            }
+            rt_thread_mdelay(10);
+        }
+    }
+}
+
+int main(void)
+{
+    rt_kprintf("Hello RT-Thread!\n");
+
+    LOG_I("RT-Thread %d.%d.%d test start",
+          (int)((RTTHREAD_VERSION / 10000) % 100),
+          (int)((RTTHREAD_VERSION / 100) % 100),
+          (int)(RTTHREAD_VERSION % 100));
+
+    /* 电机：TIM2_CH3 / PA2，20kHz；方向脚 PA4/PA5 */
+    Motor_init();
+    Motor_stop();
+
+    /* LED：PB11，软件 PWM 调亮度 */
+    led_init();
+    led_set_brightness(0);
+
+    /* CAN：PA11(RX) / PA12(TX)，500kbit/s */
+    my_can_init();
+
+    can_mq = rt_mq_create("can_mq", sizeof(info_use_t), 8,RT_IPC_FLAG_FIFO);
+    if(can_mq == RT_NULL){
+        rt_kprintf("can_mq create failed\n");
+        return -1;
+    }
+
+    rt_thread_t thread = rt_thread_create("can_task",can_Task, RT_NULL, 1024, 9, 10);
+    if(thread == RT_NULL){
+        rt_kprintf("can thread create failed\n");
+        return -1;
+    }
+    rt_thread_startup(thread);
+
+    thread = rt_thread_create("command_handle_task",Command_Handle_Task, RT_NULL, 1024, 10, 10);
+    if(thread == RT_NULL){
+        rt_kprintf("command_handle thread create failed\n");
+        return -1;
+    }
+    rt_thread_startup(thread);
+
+    rt_kprintf("motor: msh 'motor <speed>'       speed = -255 ~ 255\n");
+    rt_kprintf("led  : msh 'led <brightness>'    brightness = 0 ~ 255\n");
+    rt_kprintf("can  : msh 'can_send' / 'can_recv' / 'can_probe'\n");
+
+
+    while (1)
+    {
+        rt_thread_mdelay(1000);
+    }
+
+    return RT_EOK;
+}
