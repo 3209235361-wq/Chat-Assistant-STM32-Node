@@ -30,7 +30,7 @@ static void can_Task(void *parameters){
     while(1){
         /* 阻塞等待：收到一帧才返回，没帧时线程挂起不占 CPU */
         if(my_can_receive(&msg, RT_WAITING_FOREVER)){
-            bool match = my_can_match(devices_info,&msg);
+            bool match = my_can_match(&msg);
             if(match){
                 info_use.gear = msg.data[1];
                 info_use.device_number = msg.data[0];
@@ -38,10 +38,9 @@ static void can_Task(void *parameters){
                 rt_mq_send(can_mq,&info_use,sizeof(info_use_t));
             }
             else{
-                rt_kprintf("can rx failed!\n");
+                rt_kprintf("can rx: not match\n");
             }
         }
-        rt_thread_mdelay(10);
     }
 }
 
@@ -52,7 +51,7 @@ static void Command_Handle_Task(void *parameters){
             rt_err_t ret = handle_command(&info_use_buffer);
             if(ret == RT_EOK){
                 rt_kprintf("handle_command: success!\n");
-                bool ret = my_can_transmit_ack(ack_info[info_use_buffer.device_number].ack,ack_info[info_use_buffer.device_number].device_number);
+                bool ret = my_can_transmit_ack(&info_use_buffer);
                 if(ret){
                     rt_kprintf("transmit_ack success!\n");
                 }

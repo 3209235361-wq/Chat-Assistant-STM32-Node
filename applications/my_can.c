@@ -6,9 +6,9 @@
  * can_probe 做内部回环自检。
  *
  * msh 命令：
- *     can_send <id> [b0 b1 ... b7]   发一帧标准数据帧，id 可写 0x 前缀
- *     can_recv [count]               等待并打印收到的帧（默认 1 帧）
- *     can_probe                      内部回环自检
+ *     can_send <id> [b0 ... b7]   发送一帧标准数据帧，id 支持 0x 前缀
+ *     can_recv [count]            阻塞接收并打印帧，默认 1 帧，最多 20 帧
+ *     can_probe                   内部回环自检，不需要外部收发器
  */
 
 #include "my_can.h"
@@ -19,20 +19,19 @@
 #include <rtthread.h>
 #include <stdlib.h>
 
-#define CAN_DEVICE_NAME     "can1"
-#define CAN_PROBE_ID        0x123
+#define CAN_DEVICE_NAME "can1"
+#define CAN_PROBE_ID 0x123
 
 static rt_device_t can_dev = RT_NULL;
 static struct rt_semaphore can_rx_sem;
 
-int devices_gear[GEAR_NUMBER]={GEAR_CLOSE,GEAR_MIDDLE,GEAR_DEFAULT,GEAR_MAX};
-device_info_t devices_info[DEVICES_NUMBER]={
-    {.device_number=0,.id=MOTOR_ID},
-    {.device_number=1,.id=LED_ID},
+const device_info_t devices_info[DEVICES_NUMBER] = {
+    {.device_number = 0, .id = MOTOR_ID},
+    {.device_number = 1, .id = LED_ID},
 };
-Ack_Info ack_info[DEVICES_NUMBER]={
-    {.ack_id=IDENTICAL_ACK_ID,.ack=MOTOR_ACK,.device_number=MOTOR_NUMBER_T,.device_name="MOTOR"},
-    {.ack_id=IDENTICAL_ACK_ID,.ack=LED_ACK,.device_number=LED_NUMBER_T,.device_name="LED"},
+const Ack_Info ack_info[DEVICES_NUMBER] = {
+    {.ack_id = IDENTICAL_ACK_ID, .ack = MOTOR_ACK, .device_number = MOTOR_NUMBER_T, .device_name = "MOTOR"},
+    {.ack_id = IDENTICAL_ACK_ID, .ack = LED_ACK, .device_number = LED_NUMBER_T, .device_name = "LED"},
 };
 
 /*
@@ -146,36 +145,39 @@ bool my_can_receive(struct rt_can_msg *msg, rt_int32_t timeout_ms)
     return true;
 }
 
-bool my_can_match(device_info_t *info, struct rt_can_msg *msg)
+bool my_can_match(struct rt_can_msg *msg)
 {
-    if (info == RT_NULL || msg == RT_NULL || msg->len < 2)
+    if ( msg == RT_NULL || msg->len < 2)
     {
         return false;
     }
 
-    for(int i=0;i<DEVICES_NUMBER;i++){
-        if(msg->id == info[i].id&&msg->data[0]==info[i].device_number){
+    for (int i = 0; i < DEVICES_NUMBER; i++)
+    {
+        if (msg->id == devices_info[i].id && msg->data[0] == devices_info[i].device_number)
+        {
             return true;
         }
     }
     return false;
 }
 
-bool my_can_transmit_ack(uint8_t ack,uint8_t device_number)
+bool my_can_transmit_ack(info_use_t *info_use)
 {
     struct rt_can_msg msg = {0};
 
-    if (device_number >= DEVICES_NUMBER)
+    if ((unsigned)info_use->device_number >= DEVICES_NUMBER)
     {
         return false;
     }
 
-    msg.id  = ack_info[device_number].ack_id;
+    msg.id = ack_info[info_use->device_number].ack_id;
     msg.ide = RT_CAN_STDID;
     msg.rtr = RT_CAN_DTR;
-    msg.len = 2;
-    msg.data[0] = ack;
-    msg.data[1] = ack_info[device_number].device_number;
+    msg.len = 3;
+    msg.data[0] = ack_info[info_use->device_number].ack;
+    msg.data[1] = ack_info[info_use->device_number].device_number;
+    msg.data[2] = info_use->gear;
 
     return my_can_transmit(&msg);
 }
@@ -200,7 +202,7 @@ static int can_send(int argc, char **argv)
         return -1;
     }
 
-    msg.id  = (rt_uint32_t)strtoul(argv[1], RT_NULL, 0);
+    msg.id = (rt_uint32_t)strtoul(argv[1], RT_NULL, 0);
     msg.ide = RT_CAN_STDID;
     msg.rtr = RT_CAN_DTR;
     len = argc - 2;
@@ -223,7 +225,7 @@ static int can_send(int argc, char **argv)
     rt_kprintf("can tx failed\n");
     return -1;
 }
-MSH_CMD_EXPORT(can_send, send standard CAN frame: can_send <id> [b0..b7]);
+MSH_CMD_EXPORT(can_send, send a standard CAN data frame: can_send <id> [b0..b7]);
 
 static int can_recv(int argc, char **argv)
 {
@@ -251,7 +253,7 @@ static int can_recv(int argc, char **argv)
 
     for (i = 0; i < count; i++)
     {
-        if (!my_can_receive(&msg, 3000))        /* 阻塞最多 3s */
+        if (!my_can_receive(&msg, 3000)) /* 阻塞最多 3s */
         {
             rt_kprintf("can rx timeout (%d/%d)\n", i, count);
             break;
@@ -268,7 +270,7 @@ static int can_recv(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(can_recv, receive CAN frames: can_recv [count]);
+MSH_CMD_EXPORT(can_recv, receive CAN frames (3s timeout each): can_recv [count]);
 
 static int can_probe(void)
 {
@@ -284,7 +286,7 @@ static int can_probe(void)
 
     rt_device_control(can_dev, RT_CAN_CMD_SET_MODE, (void *)RT_CAN_MODE_LOOPBACK);
 
-    tx.id  = CAN_PROBE_ID;
+    tx.id = CAN_PROBE_ID;
     tx.ide = RT_CAN_STDID;
     tx.rtr = RT_CAN_DTR;
     tx.len = 8;
@@ -316,7 +318,7 @@ out:
     rt_device_control(can_dev, RT_CAN_CMD_SET_MODE, (void *)RT_CAN_MODE_NORMAL);
     return ok ? 0 : -1;
 }
-MSH_CMD_EXPORT(can_probe, can1 500k loopback self-test);
+MSH_CMD_EXPORT(can_probe, can1 500kbit/s internal loopback self-test);
 
 #endif /* RT_USING_FINSH */
 #endif /* BSP_USING_CAN */

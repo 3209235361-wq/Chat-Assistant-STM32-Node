@@ -3,6 +3,16 @@
 #include "rtdevice.h"
 #include <stdbool.h>
 
+/* receive message format */
+// identifier: DEVICE_ID
+// data_length_code: 2
+// data: <device_number>, <value>
+
+/* transmit message format */
+// identifier: IDENTICAL_ACK_ID
+// data_length_code: 3
+// data: <ack>, <device_number>, <gear>
+
 #define DEVICES_NUMBER 2
 enum device_index{  
     MOTOR_NUMBER_T,
@@ -21,13 +31,12 @@ enum device_index{
 #define GEAR_DEFAULT 200
 #define GEAR_MIDDLE 128
 #define GEAR_CLOSE 0
-extern int devices_gear[GEAR_NUMBER];
 
 typedef struct device_info{
     int device_number;
     rt_uint32_t id;
 }device_info_t;
-extern device_info_t devices_info[DEVICES_NUMBER];
+extern const device_info_t devices_info[DEVICES_NUMBER];
 
 typedef struct info_use{
     int gear;
@@ -40,14 +49,12 @@ typedef struct ack_info{
     uint8_t device_number;
     char *device_name;
 }Ack_Info;
-extern Ack_Info ack_info[DEVICES_NUMBER];
+extern const Ack_Info ack_info[DEVICES_NUMBER];
 
-
-
-bool my_can_match(device_info_t *info, struct rt_can_msg *msg);
+bool my_can_match(struct rt_can_msg *msg);
 void my_can_init(void);
 bool my_can_transmit(struct rt_can_msg *msg);
-bool my_can_transmit_ack(uint8_t ack,uint8_t device_number);
+bool my_can_transmit_ack(info_use_t *info_use);
 
 /*
  * timeout_ms = 0          非阻塞，FIFO 没帧立即返回 false
