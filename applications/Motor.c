@@ -23,6 +23,7 @@ int motor_state[4]={MOTOR_CLOSE,MIDDLE_SPEED,DEFAULT_SPEED,MAX_SPEED};
 char *motor_str_state[4]={ "Close","Middle","Default","Max" };
 
 static struct rt_device_pwm *motor_pwm = RT_NULL;
+static volatile int motor_speed = 0;    /* 0 ~ 255，只存绝对值（占空比档位） */
 
 void Motor_init(void)
 {
@@ -44,6 +45,7 @@ void Motor_init(void)
 void Motor_set_speed(int speed)
 {
     rt_uint32_t pulse;
+    int duty;
 
     if (speed > 255)
         speed = 255;
@@ -54,23 +56,27 @@ void Motor_set_speed(int speed)
     {
         rt_pin_write(AIN1_PIN, PIN_HIGH);
         rt_pin_write(AIN2_PIN, PIN_LOW);
+        duty = speed;
     }
     else if (speed < 0)
     {
         rt_pin_write(AIN1_PIN, PIN_LOW);
         rt_pin_write(AIN2_PIN, PIN_HIGH);
-        speed = -speed;
+        duty = -speed;
     }
     else
     {
         rt_pin_write(AIN1_PIN, PIN_LOW);
         rt_pin_write(AIN2_PIN, PIN_LOW);
+        duty = 0;
     }
+
+    motor_speed = duty;     /* 只记录正数档位，供 Motor_get_speed() 读取 */
 
     if (motor_pwm == RT_NULL)
         return;
 
-    pulse = (rt_uint32_t)MOTOR_PWM_PERIOD_NS * speed / 255;
+    pulse = (rt_uint32_t)MOTOR_PWM_PERIOD_NS * duty / 255;
     rt_pwm_set(motor_pwm, MOTOR_PWM_CHANNEL, MOTOR_PWM_PERIOD_NS, pulse);
 }
 
@@ -78,6 +84,7 @@ void Motor_stop(void)
 {
     rt_pin_write(AIN1_PIN, PIN_LOW);
     rt_pin_write(AIN2_PIN, PIN_LOW);
+    motor_speed = 0;
 
     if (motor_pwm != RT_NULL)
     {
@@ -89,6 +96,11 @@ void Motor_brake(void)
 {
     rt_pin_write(AIN1_PIN, PIN_HIGH);
     rt_pin_write(AIN2_PIN, PIN_HIGH);
+    motor_speed = 0;
+}
+
+int Motor_get_speed(void){
+    return motor_speed;
 }
 
 #ifdef RT_USING_FINSH

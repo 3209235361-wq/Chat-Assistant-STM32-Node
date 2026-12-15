@@ -25,6 +25,9 @@ void Motor_stop(void);
 /* 刹车：AIN1 = AIN2 = 1（电机短接制动） */
 void Motor_brake(void);
 
+/* get the speed of motor，返回 0 ~ 255（绝对值） */
+int Motor_get_speed(void);
+
 #ifdef __cplusplus
 }
 #endif

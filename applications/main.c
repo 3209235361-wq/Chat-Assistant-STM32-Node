@@ -22,6 +22,7 @@
 
 info_use_t info_use={0};
 
+struct rt_semaphore can_semaphore;
 static rt_mq_t can_mq = RT_NULL;
 struct rt_can_msg msg={0};
 
@@ -43,7 +44,18 @@ static void can_Task(void *parameters){
         }
     }
 }
-
+static void can_return_state(void *parameters){
+    while(1){
+        /* condition1.normal: transmit state return per 1s                                */
+        /* condition2.special: transmit state return without delay 
+           when the state of devices are changed                */
+        rt_sem_take(&can_semaphore,rt_tick_from_millisecond(1000));
+        bool ret=my_can_transmit_state_return(Motor_get_speed(),led_get_brightness());
+        if(!ret){
+            rt_kprintf("transmit_state_return failed!\n");
+        }
+    }
+}
 static void Command_Handle_Task(void *parameters){
     info_use_t info_use_buffer={0};
     while(1){
@@ -87,6 +99,9 @@ int main(void)
     /* CAN：PA11(RX) / PA12(TX)，500kbit/s */
     my_can_init();
 
+    /* can_semaphore */
+    rt_sem_init(&can_semaphore, "can_semaphore", 0, RT_IPC_FLAG_FIFO);
+
     can_mq = rt_mq_create("can_mq", sizeof(info_use_t), 8,RT_IPC_FLAG_FIFO);
     if(can_mq == RT_NULL){
         rt_kprintf("can_mq create failed\n");
@@ -103,6 +118,13 @@ int main(void)
     thread = rt_thread_create("command_handle_task",Command_Handle_Task, RT_NULL, 1024, 10, 10);
     if(thread == RT_NULL){
         rt_kprintf("command_handle thread create failed\n");
+        return -1;
+    }
+    rt_thread_startup(thread);
+
+    thread = rt_thread_create("can_return_state_task",can_return_state, RT_NULL, 1024, 10, 10);
+    if(thread == RT_NULL){
+        rt_kprintf("can_return_state thread create failed\n");
         return -1;
     }
     rt_thread_startup(thread);

@@ -19,6 +19,9 @@ void led_init(void);
 /* brightness: 0 ~ 255（0 熄灭，255 最亮） */
 void led_set_brightness(int brightness);
 
+/* get the brightness of LED */
+int led_get_brightness(void);
+
 #ifdef __cplusplus
 }
 #endif

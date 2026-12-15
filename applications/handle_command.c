@@ -4,6 +4,8 @@
 
 static rt_err_t Motor_set(int value);
 static rt_err_t led_set(int value);
+extern struct rt_semaphore can_semaphore;
+
 
 static table_t table[DEVICES_NUMBER]={
     {.device_number=MOTOR_NUMBER,.device_name=MOTOR_NAME,.func=Motor_set},
@@ -25,6 +27,7 @@ static rt_err_t Motor_set(int value){
         return -RT_ERROR;
     }
     Motor_set_speed(value);
+    rt_sem_release(&can_semaphore);
     return RT_EOK;
 }
 static rt_err_t led_set(int value){
@@ -33,5 +36,6 @@ static rt_err_t led_set(int value){
         return -RT_ERROR;
     }
     led_set_brightness(value);
+    rt_sem_release(&can_semaphore);
     return RT_EOK;
 }

@@ -182,6 +182,19 @@ bool my_can_transmit_ack(info_use_t *info_use)
     return my_can_transmit(&msg);
 }
 
+bool my_can_transmit_state_return(int gear0, int gear1){
+    struct rt_can_msg msg={0};
+    msg.id = STATE_RETURN_ID;
+    msg.ide = RT_CAN_STDID;
+    msg.rtr = RT_CAN_DTR;
+    msg.len = 3;
+    msg.data[0] = gear0;
+    msg.data[1] = gear1;
+    msg.data[2] = 0;
+
+    return my_can_transmit(&msg);
+}
+
 #ifdef RT_USING_FINSH
 #include <finsh.h>
 

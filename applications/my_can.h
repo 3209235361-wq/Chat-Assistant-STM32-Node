@@ -13,18 +13,28 @@
 // data_length_code: 3
 // data: <ack>, <device_number>, <gear>
 
+/* state return message format */
+// identifier: STATE_RETURN_ID
+// data_length_code: 3
+// data: <device0:gear>, <device1:gear>, <reserved:0>
+
 #define DEVICES_NUMBER 2
 enum device_index{  
     MOTOR_NUMBER_T,
     LED_NUMBER_T,
 };
 
+/* device ID*/
 #define MOTOR_ID 0x100
 #define LED_ID 0x101
 
+/* ack frame ID  and value */
 #define IDENTICAL_ACK_ID 0x200
 #define MOTOR_ACK 0x20
 #define LED_ACK 0x21
+
+/* state return frame ID */
+#define STATE_RETURN_ID 0x180
 
 #define GEAR_NUMBER 4
 #define GEAR_MAX 255
@@ -55,6 +65,7 @@ bool my_can_match(struct rt_can_msg *msg);
 void my_can_init(void);
 bool my_can_transmit(struct rt_can_msg *msg);
 bool my_can_transmit_ack(info_use_t *info_use);
+bool my_can_transmit_state_return(int gear0, int gear1);
 
 /*
  * timeout_ms = 0          非阻塞，FIFO 没帧立即返回 false

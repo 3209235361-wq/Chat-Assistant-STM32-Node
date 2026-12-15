@@ -72,6 +72,11 @@ void led_set_brightness(int brightness)
     led_duty = brightness;
 }
 
+int led_get_brightness(void)
+{
+    return led_duty;
+}
+
 #ifdef RT_USING_FINSH
 #include <finsh.h>
 #include <stdlib.h>
