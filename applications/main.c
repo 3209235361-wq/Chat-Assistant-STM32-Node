@@ -19,27 +19,27 @@
 #define DBG_LVL DBG_LOG
 #include <rtdbg.h>
 
-
 info_use_t info_use={0};
 
 struct rt_semaphore can_semaphore;
 static rt_mq_t can_mq = RT_NULL;
 struct rt_can_msg msg={0};
 
+bool alive=true;
+volatile rt_tick_t last_time_tick=0;
+
 static void can_Task(void *parameters){
-    
+    last_time_tick=rt_tick_get();
     while(1){
         /* 阻塞等待：收到一帧才返回，没帧时线程挂起不占 CPU */
         if(my_can_receive(&msg, RT_WAITING_FOREVER)){
+            last_time_tick=rt_tick_get();
             bool match = my_can_match(&msg);
             if(match){
                 info_use.gear = msg.data[1];
                 info_use.device_number = msg.data[0];
                 rt_kprintf("can rx: gear=%d, device_number=%d\n",info_use.gear,info_use.device_number);
                 rt_mq_send(can_mq,&info_use,sizeof(info_use_t));
-            }
-            else{
-                rt_kprintf("can rx: not match\n");
             }
         }
     }
@@ -53,6 +53,25 @@ static void can_return_state(void *parameters){
         bool ret=my_can_transmit_state_return(Motor_get_speed(),led_get_brightness());
         if(!ret){
             rt_kprintf("transmit_state_return failed!\n");
+        }
+    }
+}
+static void link_watch_task(void *parameters){
+    while(1){
+        //check out per 100ms
+        rt_thread_mdelay(100);
+        bool alive_now=(rt_tick_t)(rt_tick_get()-last_time_tick)<=rt_tick_from_millisecond(600);
+        if(alive_now!=alive){
+            alive=alive_now;
+            if(alive){
+                LOG_I("esp32 node: alive restore");
+            }
+            else{
+                Motor_stop();
+                led_set_brightness(0);
+                LOG_I("esp32 node: dead");
+                rt_sem_release(&can_semaphore);
+            }
         }
     }
 }
@@ -125,6 +144,13 @@ int main(void)
     thread = rt_thread_create("can_return_state_task",can_return_state, RT_NULL, 1024, 10, 10);
     if(thread == RT_NULL){
         rt_kprintf("can_return_state thread create failed\n");
+        return -1;
+    }
+    rt_thread_startup(thread);
+
+    thread = rt_thread_create("link_watch_task",link_watch_task, RT_NULL, 1024, 12, 10);
+    if(thread == RT_NULL){
+        rt_kprintf("link_watch thread create failed\n");
         return -1;
     }
     rt_thread_startup(thread);

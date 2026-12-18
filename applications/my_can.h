@@ -18,6 +18,11 @@
 // data_length_code: 3
 // data: <device0:gear>, <device1:gear>, <reserved:0>
 
+/* heartbeat frame format */
+// indentifier: HEARTBEAT_ID
+// data_length_code: 1
+// data: <seq>
+
 #define DEVICES_NUMBER 2
 enum device_index{  
     MOTOR_NUMBER_T,
@@ -35,6 +40,9 @@ enum device_index{
 
 /* state return frame ID */
 #define STATE_RETURN_ID 0x180
+
+/* heartbeat frame ID */
+#define HEARTBEAT_ID 0x181
 
 #define GEAR_NUMBER 4
 #define GEAR_MAX 255
