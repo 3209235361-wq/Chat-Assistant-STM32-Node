@@ -51,7 +51,12 @@ The ACK echoes the raw value rather than a gear index on purpose: the gear table
 
 - **CAN bit timing**: this board runs HSI/2 × 16 PLL → HCLK = 64 MHz, PCLK1 = 32 MHz. `drivers/drv_can.c` was recalculated for 32 MHz; the stock RT-Thread F1 table assumes 36 MHz and would give 444.4 kbit/s for "500k".
 - **`AutoRetransmission = DISABLE`** (NART): a frame is sent once; if it fails, it is dropped. That is deliberate — an ACK that cannot be sent is caught by the ESP32's 500 ms `pending` timeout instead of blocking the node. `AutoBusOff = ENABLE`: bus-off recovery is automatic.
-- **Filter**: accept-all at the moment. Hardware filtering is on the todo list (standard ID needs a 21-bit shift in 32-bit mask mode).
+- **Filter**: one 32-bit mask-mode bank (bank 0) accepts exactly `0x100 / 0x101 / 0x181` (and `0x180`):
+  `id = 0x100 << 18`, `mask = (0x77E << 21) | 0x6`. Note the **18-bit shift** — this driver does
+  `FilterIdHigh = id >> 13` and `FilterIdLow = id << 3`, so the `rt_can_filter_item.id` field (29 bits)
+  is the FR1 word shifted right by 3; a "21-bit shift" overflows the field for IDs ≥ 0x100.
+  `can_probe <id>` runs in loopback, which is filtered too, so pass a matching ID (e.g. `can_probe 0x100`);
+  it masks the RX interrupt and reads the hardware FIFO directly so `can_task` cannot steal the probe frame.
 - **LED** is PB11 with software PWM (100 Hz, 10 steps) because TIM2 full remap would move CH3 off PA2 and collide with the motor PWM.
 - `hcan->State` can be set to `HAL_CAN_STATE_ERROR` by `_can_sendmsg` if a mailbox is busy — the RT-Thread driver never restores it, so avoid sending from two threads at the same time.
 

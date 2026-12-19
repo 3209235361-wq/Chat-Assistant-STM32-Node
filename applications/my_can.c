@@ -80,6 +80,21 @@ void my_can_init(void)
 
     rt_device_control(can_dev, RT_CAN_CMD_SET_MODE, (void *)RT_CAN_MODE_NORMAL);
 
+    struct rt_can_filter_item filter[1]={
+        {
+            .id = 0x100u<<18,
+            .ide = 0,.rtr=0,
+            .mode = 0,
+            .mask = (0x77Eu)<<21 | 0x6,
+            .hdr = 0
+        }
+    };
+    struct rt_can_filter_config cfg = {
+      .count = 1, .actived = 1, .items = filter,
+    };
+    rt_device_control(can_dev, RT_CAN_CMD_SET_FILTER, &cfg);
+
+
     if (can_ready())
     {
         rt_kprintf("can: %s ready (500kbit/s)\n", CAN_DEVICE_NAME);
@@ -285,11 +300,18 @@ static int can_recv(int argc, char **argv)
 }
 MSH_CMD_EXPORT(can_recv, receive CAN frames (3s timeout each): can_recv [count]);
 
-static int can_probe(void)
+static int can_probe(int argc, char **argv)
 {
+    if(argc<2){
+        rt_kprintf("usage: can_probe <id>\n");
+        return -1;
+    }
+    rt_uint32_t id = (rt_uint32_t)strtoul(argv[1], RT_NULL, 0);
+
     struct rt_can_msg tx = {0};
-    struct rt_can_msg rx = {0};
     int i, ok = 0;
+    rt_uint32_t rx_id = 0, rx_dlr = 0;
+    int rx_len = 0;
 
     my_can_init();
     if (can_dev == RT_NULL)
@@ -297,9 +319,14 @@ static int can_probe(void)
         return -1;
     }
 
+    /*
+     * can_task 一直阻塞等着收帧，回环帧一旦进驱动软件 FIFO 就会被它抢走，
+     * 这里自检期间先关 RX 中断，让回环帧留在硬件 FIFO0，直接从寄存器读。
+     */
+    rt_device_control(can_dev, RT_DEVICE_CTRL_CLR_INT, (void *)RT_DEVICE_FLAG_INT_RX);
     rt_device_control(can_dev, RT_CAN_CMD_SET_MODE, (void *)RT_CAN_MODE_LOOPBACK);
 
-    tx.id = CAN_PROBE_ID;
+    tx.id = id;
     tx.ide = RT_CAN_STDID;
     tx.rtr = RT_CAN_DTR;
     tx.len = 8;
@@ -316,10 +343,19 @@ static int can_probe(void)
 
     rt_thread_mdelay(50);
 
-    if (my_can_receive(&rx, 0) && rx.id == CAN_PROBE_ID && rx.len == 8)
+    if (CAN1->RF0R & CAN_RF0R_FMP0)
+    {
+        rx_id = (CAN1->sFIFOMailBox[0].RIR & CAN_RI0R_STID) >> CAN_RI0R_STID_Pos;
+        rx_len = CAN1->sFIFOMailBox[0].RDTR & CAN_RDT0R_DLC;
+        rx_dlr = CAN1->sFIFOMailBox[0].RDLR;
+        CAN1->RF0R |= CAN_RF0R_RFOM0;   /* 释放 FIFO0 输出邮箱 */
+    }
+
+    if (rx_id == id && rx_len == 8)
     {
         rt_kprintf("can loopback ok: id=0x%x len=%d data=%d %d %d %d\n",
-                   rx.id, rx.len, rx.data[0], rx.data[1], rx.data[2], rx.data[3]);
+                   rx_id, rx_len, rx_dlr & 0xff, (rx_dlr >> 8) & 0xff,
+                   (rx_dlr >> 16) & 0xff, (rx_dlr >> 24) & 0xff);
         ok = 1;
     }
     else
@@ -329,6 +365,7 @@ static int can_probe(void)
 
 out:
     rt_device_control(can_dev, RT_CAN_CMD_SET_MODE, (void *)RT_CAN_MODE_NORMAL);
+    rt_device_control(can_dev, RT_DEVICE_CTRL_SET_INT, (void *)RT_DEVICE_FLAG_INT_RX);
     return ok ? 0 : -1;
 }
 MSH_CMD_EXPORT(can_probe, can1 500kbit/s internal loopback self-test);
